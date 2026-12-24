@@ -1367,11 +1367,77 @@ details > summary {
     font-size: 14px;
   }
   .toolbar {
-    padding: 12px;
-    gap: 10px;
+    padding: 10px;
+    gap: 8px;
   }
   .toolbar-group {
     width: 100%;
+  }
+  .toolbar-group-filter {
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .toolbar-group-filter .segmented {
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+  .toolbar-group-filter .seg-btn {
+    height: 30px;
+    padding: 0 8px;
+    font-size: 13px;
+  }
+  .toolbar-group-filter .range-group {
+    flex: 1 1 auto;
+    min-width: 0;
+    justify-content: flex-end;
+    gap: 4px;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+  .toolbar-group-filter .range-group > span {
+    flex: 0 0 auto;
+  }
+  .toolbar-group-filter .input-num {
+    flex: 1 1 0;
+    width: 0;
+    min-width: 0;
+    max-width: 68px;
+    height: 38px;
+    padding: 0 4px;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  .toolbar-group-filter .input-num::-webkit-outer-spin-button,
+  .toolbar-group-filter .input-num::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  .toolbar-group-actions {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .toolbar-group-actions .search-wrap {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .toolbar-group-actions .search-wrap .icon {
+    left: 8px;
+  }
+  .toolbar-group-actions .input-search {
+    width: 100%;
+    padding: 0 6px 0 28px;
+  }
+  .toolbar-group-actions .select {
+    flex: 0 0 auto;
+    padding: 0 6px;
+  }
+  .toolbar-group-actions .btn-sm {
+    flex: 0 0 auto;
+    height: 38px;
+    padding: 0 9px;
   }
   .segmented {
     max-width: 100%;
@@ -1465,6 +1531,23 @@ details > summary {
 }
 
 @media (max-width: 390px) {
+  .toolbar-group-filter {
+    gap: 5px;
+  }
+  .toolbar-group-filter .seg-btn {
+    padding: 0 6px;
+    font-size: 12.5px;
+  }
+  .toolbar-group-filter .range-group {
+    gap: 3px;
+    font-size: 12px;
+  }
+  .toolbar-group-actions .select {
+    padding: 0 4px;
+  }
+  .toolbar-group-actions .btn-sm {
+    padding: 0 8px;
+  }
   .header-inner {
     padding: 10px 12px;
     gap: 8px;
@@ -2744,7 +2827,7 @@ details > summary {
 
     if (ui.mode === 'practice') {
       host.innerHTML = `<div class="toolbar">
-        <div class="toolbar-group">
+        <div class="toolbar-group toolbar-group-filter">
           ${buildTypeSegHTML(ui.typeFilter, 'data-type-filter')}
           <div class="range-group">
             <span>範圍</span>
@@ -2753,10 +2836,10 @@ details > summary {
             <input type="number" inputmode="numeric" class="input input-num" id="range-to" placeholder="迄" value="${esc(ui.rangeTo)}" min="0">
           </div>
         </div>
-        <div class="toolbar-group">
+        <div class="toolbar-group toolbar-group-actions">
           <div class="search-wrap">
             ${ICONS.search}
-            <input type="text" class="input input-search" id="search-input" placeholder="搜尋題號或關鍵字" value="${esc(ui.search)}" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+            <input type="text" class="input input-search" id="search-input" placeholder="搜尋題號/關鍵字" value="${esc(ui.search)}" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
           </div>
           ${buildPerPageSelect()}
           <button type="button" class="btn btn-sm" id="btn-reset-practice">重置作答</button>
