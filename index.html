@@ -14,6 +14,8 @@
 <title>NTC 大會考模擬</title>
 <style>
 :root {
+  color-scheme: light;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
   --bg: #f1f5f9;
   --surface: #ffffff;
   --surface-alt: #f8fafc;
@@ -46,6 +48,8 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
   --bg: #0b1120;
   --surface: #131c31;
   --surface-alt: #1a2540;
@@ -384,9 +388,19 @@ button:disabled {
   transition: border-color 0.14s, background 0.14s;
 }
 
+.select {
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: var(--select-chevron);
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 14px 14px;
+  padding-right: 28px;
+}
+
 .input:focus, .select:focus {
   border-color: var(--primary);
-  background: var(--surface);
+  background-color: var(--surface);
 }
 
 .input-num {
@@ -500,11 +514,6 @@ button:disabled {
 .pager-bar.bottom {
   margin-top: 16px;
   margin-bottom: 0;
-  padding: 12px 14px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-sm);
 }
 
 .pager-meta {
@@ -1453,14 +1462,61 @@ details > summary {
     width: 100%;
     padding: 0 6px 0 28px;
   }
+  .select {
+    background-position: right 6px center;
+    background-size: 13px 13px;
+    padding-right: 22px;
+  }
   .toolbar-group-actions .select {
     flex: 0 0 auto;
-    padding: 0 6px;
+    padding: 0 22px 0 7px;
   }
   .toolbar-group-actions .btn-sm {
     flex: 0 0 auto;
     height: 38px;
     padding: 0 9px;
+  }
+  .toolbar-group-quiz-top .select,
+  .toolbar-group-wrong-top .select {
+    flex: 1 1 0;
+    width: 0;
+    min-width: 0;
+    padding: 0 22px 0 8px;
+  }
+  .toolbar-group-quiz-bottom .select,
+  .toolbar-group-quiz-bottom .btn-sm {
+    flex: 1 1 0;
+    width: 0;
+    min-width: 0;
+  }
+  .toolbar-group-quiz-bottom .select {
+    padding: 0 22px 0 10px;
+  }
+  .toolbar-group-wrong-bottom {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 5px;
+  }
+  .toolbar-group-wrong-bottom .toggle-chip {
+    flex: 1 1 auto;
+    min-width: 0;
+    justify-content: center;
+    padding: 0 7px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .toolbar-group-wrong-bottom .select {
+    flex: 1 0 auto;
+    min-width: 0;
+    padding: 0 21px 0 7px;
+  }
+  .toolbar-group-wrong-bottom .btn-sm {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 38px;
+    padding: 0 7px;
+    font-size: 13px;
+    white-space: nowrap;
   }
   .segmented {
     max-width: 100%;
@@ -1502,9 +1558,6 @@ details > summary {
     gap: 6px;
     padding: 4px 9px;
     margin-bottom: 8px;
-  }
-  .pager-bar.bottom {
-    padding: 10px 8px;
   }
   .pager-meta {
     width: 100%;
@@ -1629,10 +1682,29 @@ details > summary {
     font-size: 12px;
   }
   .toolbar-group-actions .select {
-    padding: 0 4px;
+    padding: 0 20px 0 6px;
   }
   .toolbar-group-actions .btn-sm {
     padding: 0 8px;
+  }
+  .toolbar-group-quiz-top .select,
+  .toolbar-group-wrong-top .select {
+    padding: 0 20px 0 7px;
+  }
+  .toolbar-group-quiz-bottom .select {
+    padding: 0 20px 0 8px;
+  }
+  .toolbar-group-wrong-bottom {
+    gap: 4px;
+  }
+  .toolbar-group-wrong-bottom .toggle-chip,
+  .toolbar-group-wrong-bottom .btn-sm {
+    padding: 0 6px;
+    font-size: 12.5px;
+  }
+  .toolbar-group-wrong-bottom .select {
+    padding: 0 20px 0 6px;
+    background-position: right 5px center;
   }
   .header-inner {
     padding: 10px 12px;
@@ -1671,6 +1743,19 @@ details > summary {
     width: 10px;
     padding: 0;
     font-size: 11px;
+  }
+  .toolbar-group-wrong-bottom {
+    gap: 4px;
+  }
+  .toolbar-group-wrong-bottom .toggle-chip,
+  .toolbar-group-wrong-bottom .btn-sm {
+    padding: 0 5px;
+    font-size: 11.5px;
+  }
+  .toolbar-group-wrong-bottom .select {
+    padding: 0 18px 0 5px;
+    background-position: right 4px center;
+    background-size: 12px 12px;
   }
 }
 </style>
@@ -2967,31 +3052,33 @@ details > summary {
     } else if (ui.mode === 'quiz') {
       const sizeOpts = [20, 30, 50, 100, 0];
       host.innerHTML = `<div class="toolbar">
-        <div class="toolbar-group">
+        <div class="toolbar-group toolbar-group-filter toolbar-group-quiz-top">
           ${buildTypeSegHTML(ui.quizTypeFilter, 'data-quiz-type')}
           <select class="select" id="sel-quiz-size" aria-label="測驗題數">
             ${sizeOpts.map(n =>
               `<option value="${n}" ${Number(state.prefs.quizSize) === n ? 'selected' : ''}>${n === 0 ? '全部題數' : n + ' 題'}</option>`
             ).join('')}
           </select>
+        </div>
+        <div class="toolbar-group toolbar-group-actions toolbar-group-quiz-bottom">
+          ${buildPerPageSelect()}
           <button type="button" class="btn btn-sm btn-primary" id="btn-start-quiz">
             ${ICONS.refresh}
             <span>${state.quiz.active ? '重新抽題' : '開始測驗'}</span>
           </button>
         </div>
-        <div class="toolbar-group">
-          ${buildPerPageSelect()}
-        </div>
       </div>`;
     } else if (ui.mode === 'wrong') {
       host.innerHTML = `<div class="toolbar">
-        <div class="toolbar-group">
+        <div class="toolbar-group toolbar-group-filter toolbar-group-wrong-top">
           ${buildTypeSegHTML(ui.typeFilter, 'data-type-filter')}
           <select class="select" id="sel-wrong-sort" aria-label="排序方式">
             <option value="count" ${state.prefs.wrongSort === 'count' ? 'selected' : ''}>依錯題次數</option>
             <option value="recent" ${state.prefs.wrongSort === 'recent' ? 'selected' : ''}>依最新錯誤</option>
             <option value="id" ${state.prefs.wrongSort === 'id' ? 'selected' : ''}>依題號</option>
           </select>
+        </div>
+        <div class="toolbar-group toolbar-group-wrong-bottom">
           <label class="toggle-chip ${state.prefs.wrongPad50 ? 'active' : ''}">
             <input type="checkbox" id="chk-pad50" ${state.prefs.wrongPad50 ? 'checked' : ''}>
             <span>補齊 50 題</span>
@@ -3000,8 +3087,6 @@ details > summary {
             <input type="checkbox" id="chk-auto-remove" ${state.prefs.autoRemoveMastered ? 'checked' : ''}>
             <span>答對移出</span>
           </label>
-        </div>
-        <div class="toolbar-group">
           ${buildPerPageSelect()}
           <button type="button" class="btn btn-sm" id="btn-reset-wrong-ans">重置作答</button>
         </div>
