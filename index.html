@@ -1475,9 +1475,45 @@ details > summary {
     height: 36px;
     padding: 0 12px;
   }
+  .pager-bar {
+    gap: 6px;
+    padding: 4px 0;
+    margin-bottom: 8px;
+  }
+  .pager-bar.bottom {
+    padding: 10px 8px;
+  }
+  .pager-meta {
+    width: 100%;
+    font-size: 12px;
+    gap: 8px;
+  }
+  .pager-controls {
+    width: 100%;
+    flex-wrap: nowrap;
+    justify-content: center;
+    gap: 4px;
+  }
   .page-btn {
-    min-width: 38px;
-    height: 38px;
+    min-width: 32px;
+    height: 34px;
+    padding: 0 5px;
+    font-size: 12.5px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .page-btn.page-nav {
+    width: 32px;
+    min-width: 32px;
+    padding: 0;
+  }
+  .page-btn.page-nav span {
+    display: none;
+  }
+  .page-ellipsis {
+    padding: 0 1px;
+    font-size: 12px;
+    flex-shrink: 0;
   }
   .q-card {
     padding: 14px 14px;
@@ -1531,6 +1567,23 @@ details > summary {
 }
 
 @media (max-width: 390px) {
+  .pager-controls {
+    gap: 3px;
+  }
+  .page-btn {
+    min-width: 30px;
+    height: 34px;
+    padding: 0 4px;
+    font-size: 12px;
+  }
+  .page-btn.page-nav {
+    width: 30px;
+    min-width: 30px;
+  }
+  .page-ellipsis {
+    padding: 0 1px;
+    font-size: 11px;
+  }
   .toolbar-group-filter {
     gap: 5px;
   }
@@ -1562,6 +1615,25 @@ details > summary {
   .header-actions .btn-icon {
     width: 34px;
     padding: 0;
+  }
+}
+
+@media (max-width: 350px) {
+  .pager-controls {
+    gap: 2px;
+  }
+  .page-btn {
+    min-width: 28px;
+    padding: 0 3px;
+    font-size: 11.5px;
+  }
+  .page-btn.page-nav {
+    width: 28px;
+    min-width: 28px;
+  }
+  .page-ellipsis {
+    padding: 0;
+    font-size: 11px;
   }
 }
 </style>
@@ -2982,14 +3054,14 @@ details > summary {
         <span>${from}–${to}</span>
       </div>
       ${totalPages > 1 ? `<div class="pager-controls">
-        <button type="button" class="page-btn" data-page="${page - 1}" ${page <= 1 ? 'disabled' : ''}>
+        <button type="button" class="page-btn page-nav" data-page="${page - 1}" aria-label="上一頁" ${page <= 1 ? 'disabled' : ''}>
           ${ICONS.prev}<span>上一頁</span>
         </button>
         ${nums.map(n => n === '…'
           ? `<span class="page-ellipsis">…</span>`
           : `<button type="button" class="page-btn ${n === page ? 'active' : ''}" data-page="${n}">${n}</button>`
         ).join('')}
-        <button type="button" class="page-btn" data-page="${page + 1}" ${page >= totalPages ? 'disabled' : ''}>
+        <button type="button" class="page-btn page-nav" data-page="${page + 1}" aria-label="下一頁" ${page >= totalPages ? 'disabled' : ''}>
           <span>下一頁</span>${ICONS.next}
         </button>
       </div>` : ''}
