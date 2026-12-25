@@ -3688,7 +3688,7 @@ details > summary {
             const ok = isAnswerCorrect(q, val);
             state.practiceAnswers[key] = { value: val, submitted: true, correct: ok, ts: Date.now() };
             if (!ok) {
-              recordWrong(key);
+              if (ui.mode === 'wrong') recordWrong(key);
             } else if (ui.mode === 'wrong' && state.prefs.autoRemoveMastered && state.wrongMap[key]) {
               delete state.wrongMap[key];
               clearQuizWrongRollback(key);
@@ -3708,7 +3708,7 @@ details > summary {
           state.practiceAnswers[key] = { value: val, submitted: true, correct: ok, ts: Date.now() };
           delete ui.pendingMulti[key];
           if (!ok) {
-            recordWrong(key);
+            if (ui.mode === 'wrong') recordWrong(key);
           } else if (ui.mode === 'wrong' && state.prefs.autoRemoveMastered && state.wrongMap[key]) {
             delete state.wrongMap[key];
             clearQuizWrongRollback(key);
