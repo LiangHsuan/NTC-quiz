@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant" data-theme="light">
+<html lang="zh-Hant" data-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -2007,9 +2007,12 @@ details > summary {
   const PRISTINE_HTML = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
 
   const LS_KEY = 'ntc_exam_sim_state_v1';
+  const VIEW_LS_KEY = 'ntc_exam_sim_view_v1';
   const IDB_NAME = 'ntc_exam_sim_db_v1';
   const IDB_STORE = 'kv';
   const IDB_KEY = 'state';
+  const MODES = ['practice', 'saved', 'quiz', 'wrong'];
+  const VALID_TYPE_FILTERS = ['ALL', 'TF', 'SINGLE', 'MULTI'];
 
   const LETTERS = ['A', 'B', 'C', 'D', 'E'];
   const ROLE_LABELS = {
@@ -2035,6 +2038,71 @@ details > summary {
     wrongSort: 'count'
   };
 
+  function createEmptyTabView(mode) {
+    const v = {
+      page: 1,
+      questionKey: null,
+      offsetTop: 0,
+      scrollY: 0,
+      typeFilter: 'ALL'
+    };
+    if (mode === 'practice') {
+      v.rangeFrom = '';
+      v.rangeTo = '';
+      v.search = '';
+    } else if (mode === 'quiz') {
+      v.quizTypeFilter = 'ALL';
+    }
+    return v;
+  }
+
+  function createEmptyViewState() {
+    return {
+      lastMode: 'practice',
+      tabs: {
+        practice: createEmptyTabView('practice'),
+        saved: createEmptyTabView('saved'),
+        quiz: createEmptyTabView('quiz'),
+        wrong: createEmptyTabView('wrong')
+      },
+      updatedAt: 0
+    };
+  }
+
+  function normalizeTabView(mode, raw) {
+    const base = createEmptyTabView(mode);
+    if (!raw || typeof raw !== 'object') return base;
+    const p = Number(raw.page);
+    base.page = Number.isInteger(p) && p >= 1 ? p : 1;
+    base.questionKey = typeof raw.questionKey === 'string' && raw.questionKey ? raw.questionKey : null;
+    const off = Number(raw.offsetTop);
+    base.offsetTop = Number.isFinite(off) ? Math.round(off) : 0;
+    const sy = Number(raw.scrollY);
+    base.scrollY = Number.isFinite(sy) && sy >= 0 ? Math.round(sy) : 0;
+    base.typeFilter = VALID_TYPE_FILTERS.includes(raw.typeFilter) ? raw.typeFilter : 'ALL';
+    if (mode === 'practice') {
+      base.rangeFrom = raw.rangeFrom !== undefined && raw.rangeFrom !== null ? String(raw.rangeFrom) : '';
+      base.rangeTo = raw.rangeTo !== undefined && raw.rangeTo !== null ? String(raw.rangeTo) : '';
+      base.search = raw.search !== undefined && raw.search !== null ? String(raw.search) : '';
+    } else if (mode === 'quiz') {
+      base.quizTypeFilter = VALID_TYPE_FILTERS.includes(raw.quizTypeFilter) ? raw.quizTypeFilter : 'ALL';
+    }
+    return base;
+  }
+
+  function normalizeViewState(raw) {
+    const base = createEmptyViewState();
+    if (!raw || typeof raw !== 'object') return base;
+    base.lastMode = MODES.includes(raw.lastMode) ? raw.lastMode : 'practice';
+    const rawTabs = raw.tabs && typeof raw.tabs === 'object' ? raw.tabs : {};
+    for (const m of MODES) {
+      base.tabs[m] = normalizeTabView(m, rawTabs[m]);
+    }
+    const ts = Number(raw.updatedAt);
+    base.updatedAt = Number.isFinite(ts) && ts >= 0 ? ts : 0;
+    return base;
+  }
+
   function createEmptyState() {
     return {
       version: 1,
@@ -2058,6 +2126,7 @@ details > summary {
       },
       quizHistory: [],
       prefs: { ...DEFAULT_PREFS },
+      viewState: createEmptyViewState(),
       updatedAt: 0,
       appliedBackupStamp: null
     };
@@ -2206,9 +2275,59 @@ details > summary {
     if (raw.prefs && typeof raw.prefs === 'object') {
       base.prefs = { ...DEFAULT_PREFS, ...raw.prefs };
     }
+    base.viewState = normalizeViewState(raw.viewState);
+    if (!raw.viewState && base.quiz && VALID_TYPE_FILTERS.includes(base.quiz.typeFilter)) {
+      base.viewState.tabs.quiz.quizTypeFilter = base.quiz.typeFilter;
+    }
     base.updatedAt = Number(raw.updatedAt) || 0;
     base.appliedBackupStamp = raw.appliedBackupStamp || null;
     return base;
+  }
+
+  let lastPersistedViewTs = 0;
+
+  function ensureViewState() {
+    if (!state.viewState || typeof state.viewState !== 'object') {
+      state.viewState = createEmptyViewState();
+    }
+    if (!state.viewState.tabs || typeof state.viewState.tabs !== 'object') {
+      state.viewState.tabs = createEmptyViewState().tabs;
+    }
+    if (!MODES.includes(state.viewState.lastMode)) {
+      state.viewState.lastMode = 'practice';
+    }
+    return state.viewState;
+  }
+
+  function ensureTabView(mode) {
+    const m = MODES.includes(mode) ? mode : 'practice';
+    const vs = ensureViewState();
+    if (!vs.tabs[m] || typeof vs.tabs[m] !== 'object') {
+      vs.tabs[m] = createEmptyTabView(m);
+    }
+    return vs.tabs[m];
+  }
+
+  function touchViewState() {
+    const vs = ensureViewState();
+    const now = Date.now();
+    vs.updatedAt = Math.max(now, (vs.updatedAt || 0) + 1);
+  }
+
+  function saveViewMirrorNow() {
+    try {
+      localStorage.setItem(VIEW_LS_KEY, JSON.stringify(ensureViewState()));
+    } catch (_) {}
+  }
+
+  function loadViewMirror() {
+    try {
+      const raw = localStorage.getItem(VIEW_LS_KEY);
+      if (!raw) return null;
+      return normalizeViewState(JSON.parse(raw));
+    } catch (_) {
+      return null;
+    }
   }
 
   let saveTimer = null;
@@ -2221,10 +2340,12 @@ details > summary {
     } catch (err) {
       // Fallback: save compact state without questions if quota exceeded
       try {
-        const compact = { ...snapshot, questions: [] };
+        const compact = { ...snapshot, questions: [], _compact: true };
         localStorage.setItem(LS_KEY, JSON.stringify(compact));
       } catch (_) {}
     }
+    saveViewMirrorNow();
+    lastPersistedViewTs = snapshot.viewState ? (snapshot.viewState.updatedAt || 0) : 0;
     idbSet(IDB_KEY, snapshot).catch(() => {});
   }
 
@@ -2241,10 +2362,15 @@ details > summary {
 
   async function loadLocalState() {
     let fromLS = null;
+    let fromLSCompact = false;
     let fromIDB = null;
     try {
       const s = localStorage.getItem(LS_KEY);
-      if (s) fromLS = normalizeState(JSON.parse(s));
+      if (s) {
+        const parsed = JSON.parse(s);
+        fromLSCompact = Boolean(parsed && parsed._compact);
+        fromLS = normalizeState(parsed);
+      }
     } catch (_) {}
     try {
       const d = await idbGet(IDB_KEY);
@@ -2252,11 +2378,211 @@ details > summary {
     } catch (_) {}
 
     if (fromIDB && fromLS) {
-      // Prefer IndexedDB when it holds questions or is newer
-      if (fromIDB.questions.length > 0 && fromLS.questions.length === 0) return fromIDB;
+      // Prefer IndexedDB when it holds questions; merge newer compact LS fields if quota fallback occurred
+      if (fromIDB.questions.length > 0 && fromLS.questions.length === 0) {
+        if (fromLSCompact && fromLS.updatedAt > fromIDB.updatedAt) {
+          return { ...fromLS, questions: fromIDB.questions };
+        }
+        return fromIDB;
+      }
       return fromIDB.updatedAt >= fromLS.updatedAt ? fromIDB : fromLS;
     }
     return fromIDB || fromLS || createEmptyState();
+  }
+
+  // --- Per-Tab View Position Memory ---
+  let scrollSaveTimer = null;
+  let scrollSuppressUntil = 0;
+
+  function findCardEl(key) {
+    if (!key) return null;
+    const host = document.getElementById('content-host');
+    if (!host) return null;
+    const cards = host.querySelectorAll('.q-card');
+    for (let i = 0; i < cards.length; i++) {
+      if (cards[i].dataset.key === key) return cards[i];
+    }
+    return null;
+  }
+
+  function getHeaderBottom() {
+    const header = document.querySelector('.app-header');
+    return header ? header.getBoundingClientRect().bottom : 0;
+  }
+
+  function isCardVisibleInViewport(el, headerBottom) {
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    return r.bottom > headerBottom + 8 && r.top < window.innerHeight - 20;
+  }
+
+  function getTopVisibleCardInfo() {
+    const host = document.getElementById('content-host');
+    if (!host) return null;
+    const headerBottom = getHeaderBottom();
+    const cards = host.querySelectorAll('.q-card');
+    if (cards.length === 0) return null;
+    for (let i = 0; i < cards.length; i++) {
+      const rect = cards[i].getBoundingClientRect();
+      if (rect.bottom > headerBottom + 8) {
+        return {
+          key: cards[i].dataset.key || null,
+          offsetTop: Math.round(rect.top - headerBottom)
+        };
+      }
+    }
+    const last = cards[cards.length - 1];
+    const rect = last.getBoundingClientRect();
+    return {
+      key: last.dataset.key || null,
+      offsetTop: Math.round(rect.top - headerBottom)
+    };
+  }
+
+  function loadTabIntoUI(mode) {
+    const m = MODES.includes(mode) ? mode : 'practice';
+    const tv = ensureTabView(m);
+    ensureViewState().lastMode = m;
+    ui.mode = m;
+    ui.pendingUnbookmark.clear();
+    if (m === 'quiz') {
+      ui.quizTypeFilter = VALID_TYPE_FILTERS.includes(tv.quizTypeFilter)
+        ? tv.quizTypeFilter
+        : (VALID_TYPE_FILTERS.includes(state.quiz.typeFilter) ? state.quiz.typeFilter : 'ALL');
+    } else {
+      ui.typeFilter = VALID_TYPE_FILTERS.includes(tv.typeFilter) ? tv.typeFilter : 'ALL';
+    }
+    if (m === 'practice') {
+      ui.rangeFrom = tv.rangeFrom || '';
+      ui.rangeTo = tv.rangeTo || '';
+      ui.search = tv.search || '';
+    }
+    ui.page = Number.isInteger(tv.page) && tv.page >= 1 ? tv.page : 1;
+  }
+
+  function resetTabViewPos(mode, targetPage = 1) {
+    const tv = ensureTabView(mode);
+    tv.page = Math.max(1, Number(targetPage) || 1);
+    tv.questionKey = null;
+    tv.offsetTop = 0;
+    tv.scrollY = 0;
+    touchViewState();
+  }
+
+  function captureCurrentTabView(preferredKey, isScrollEvent = false) {
+    const tv = ensureTabView(ui.mode);
+    ensureViewState().lastMode = ui.mode;
+    tv.page = Math.max(1, Number(ui.page) || 1);
+    if (ui.mode === 'quiz') {
+      tv.quizTypeFilter = VALID_TYPE_FILTERS.includes(ui.quizTypeFilter) ? ui.quizTypeFilter : 'ALL';
+    } else {
+      tv.typeFilter = VALID_TYPE_FILTERS.includes(ui.typeFilter) ? ui.typeFilter : 'ALL';
+    }
+    if (ui.mode === 'practice') {
+      tv.rangeFrom = String(ui.rangeFrom ?? '');
+      tv.rangeTo = String(ui.rangeTo ?? '');
+      tv.search = String(ui.search ?? '');
+    }
+
+    const hasCards = Boolean(document.querySelector('#content-host .q-card'));
+    if (!hasCards) {
+      if (preferredKey === null) {
+        tv.questionKey = null;
+        tv.offsetTop = 0;
+      }
+      tv.scrollY = 0;
+      touchViewState();
+      return;
+    }
+
+    const headerBottom = getHeaderBottom();
+    const curScrollY = Math.max(0, Math.round(window.scrollY || 0));
+
+    if (preferredKey) {
+      const el = findCardEl(preferredKey);
+      if (el) {
+        tv.questionKey = preferredKey;
+        tv.offsetTop = Math.round(el.getBoundingClientRect().top - headerBottom);
+        tv.scrollY = curScrollY;
+        touchViewState();
+        return;
+      }
+    }
+
+    // Preserve the last interacted card anchor on non-scroll saves (e.g., swipe-away/tab switch) if still visible
+    if (!isScrollEvent && tv.questionKey) {
+      const existingEl = findCardEl(tv.questionKey);
+      if (isCardVisibleInViewport(existingEl, headerBottom)) {
+        tv.offsetTop = Math.round(existingEl.getBoundingClientRect().top - headerBottom);
+        tv.scrollY = curScrollY;
+        touchViewState();
+        return;
+      }
+    }
+
+    if (curScrollY <= 8) {
+      tv.questionKey = null;
+      tv.offsetTop = 0;
+      tv.scrollY = 0;
+      touchViewState();
+      return;
+    }
+
+    const info = getTopVisibleCardInfo();
+    if (info && info.key) {
+      tv.questionKey = info.key;
+      tv.offsetTop = info.offsetTop;
+      tv.scrollY = curScrollY;
+    } else {
+      tv.questionKey = null;
+      tv.offsetTop = 0;
+      tv.scrollY = curScrollY;
+    }
+    touchViewState();
+  }
+
+  function restoreTabScroll(tv, restoredKey) {
+    scrollSuppressUntil = Date.now() + 450;
+    clearTimeout(scrollSaveTimer);
+    scrollSaveTimer = null;
+
+    const applyScroll = () => {
+      if (restoredKey) {
+        const el = findCardEl(restoredKey);
+        if (el) {
+          const headerBottom = getHeaderBottom();
+          const cardRect = el.getBoundingClientRect();
+          const maxOff = Math.max(0, window.innerHeight - headerBottom - 120);
+          const minOff = -Math.max(0, el.offsetHeight - 60);
+          const rawOff = Number.isFinite(tv.offsetTop) ? tv.offsetTop : 0;
+          const clampedOff = Math.max(minOff, Math.min(maxOff, rawOff));
+          const targetY = Math.max(0, Math.round(window.scrollY + cardRect.top - headerBottom - clampedOff));
+          window.scrollTo(0, targetY);
+          return;
+        }
+      }
+      window.scrollTo(0, 0);
+    };
+
+    applyScroll();
+    requestAnimationFrame(() => {
+      applyScroll();
+      scrollSuppressUntil = Date.now() + 180;
+    });
+  }
+
+  function flushOnLeave() {
+    clearTimeout(scrollSaveTimer);
+    scrollSaveTimer = null;
+    if (Date.now() >= scrollSuppressUntil) {
+      captureCurrentTabView(undefined, false);
+    }
+    const vsTs = state.viewState ? (state.viewState.updatedAt || 0) : 0;
+    if (saveTimer || vsTs > lastPersistedViewTs) {
+      flushPersist();
+    } else {
+      saveViewMirrorNow();
+    }
   }
 
   function readEmbeddedBackup() {
@@ -2956,7 +3282,7 @@ details > summary {
   }
 
   // --- Rendering ---
-  function render() {
+  function render(opts = {}) {
     updateModeTabs();
     renderToolbar();
     renderScoreBanner();
@@ -2964,8 +3290,33 @@ details > summary {
     const perPage = Number(state.prefs.perPage);
     const total = list.length;
     const totalPages = perPage > 0 ? Math.max(1, Math.ceil(total / perPage)) : 1;
+
+    let restoredKey = null;
+    const tv = ensureTabView(ui.mode);
+    if (opts.restoreView && tv.questionKey && total > 0) {
+      const idx = list.findIndex(q => q.key === tv.questionKey);
+      if (idx >= 0) {
+        ui.page = perPage > 0 ? Math.floor(idx / perPage) + 1 : 1;
+        restoredKey = tv.questionKey;
+      }
+    }
+
     if (ui.page > totalPages) ui.page = totalPages;
     if (ui.page < 1) ui.page = 1;
+
+    if (opts.restoreView) {
+      const needsSync = tv.page !== ui.page || (state.questions.length > 0 && !(ui.mode === 'quiz' && !state.quiz.active) && tv.questionKey && !restoredKey);
+      if (needsSync) {
+        tv.page = ui.page;
+        if (state.questions.length > 0 && !(ui.mode === 'quiz' && !state.quiz.active) && tv.questionKey && !restoredKey) {
+          tv.questionKey = null;
+          tv.offsetTop = 0;
+          tv.scrollY = 0;
+        }
+        touchViewState();
+        saveViewMirrorNow();
+      }
+    }
 
     const slice = perPage > 0
       ? list.slice((ui.page - 1) * perPage, ui.page * perPage)
@@ -2975,6 +3326,10 @@ details > summary {
     renderContent(slice, total);
     renderPager('pager-bottom-host', total, ui.page, totalPages, true);
     renderQuizDock();
+
+    if (opts.restoreView) {
+      restoreTabScroll(tv, restoredKey);
+    }
   }
 
   function updateModeTabs() {
@@ -3139,6 +3494,8 @@ details > summary {
       btn.addEventListener('click', () => {
         state.quiz.viewFilter = btn.dataset.quizView;
         ui.page = 1;
+        resetTabViewPos('quiz', 1);
+        saveViewMirrorNow();
         persistState();
         render();
       });
@@ -3196,6 +3553,9 @@ details > summary {
         if (!Number.isFinite(target) || target === ui.page || target < 1 || target > totalPages) return;
         ui.page = target;
         ui.pendingUnbookmark.clear();
+        scrollSuppressUntil = Date.now() + 700;
+        resetTabViewPos(ui.mode, target);
+        saveViewMirrorNow();
         render();
         const anchor = document.getElementById('toolbar-host');
         if (anchor) anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -3443,12 +3803,26 @@ details > summary {
   }
 
   // --- Events ---
+  function schedulePracticeFilterSave() {
+    const tv = ensureTabView('practice');
+    tv.rangeFrom = ui.rangeFrom;
+    tv.rangeTo = ui.rangeTo;
+    tv.search = ui.search;
+    resetTabViewPos('practice', 1);
+    clearTimeout(scrollSaveTimer);
+    scrollSaveTimer = setTimeout(saveViewMirrorNow, 150);
+  }
+
   function bindToolbarEvents() {
     document.querySelectorAll('[data-type-filter]').forEach(btn => {
       btn.addEventListener('click', () => {
         ui.typeFilter = btn.dataset.typeFilter;
         ui.page = 1;
         ui.pendingUnbookmark.clear();
+        ensureTabView(ui.mode).typeFilter = ui.typeFilter;
+        resetTabViewPos(ui.mode, 1);
+        saveViewMirrorNow();
+        persistState();
         render();
       });
     });
@@ -3456,22 +3830,28 @@ details > summary {
     document.querySelectorAll('[data-quiz-type]').forEach(btn => {
       btn.addEventListener('click', () => {
         ui.quizTypeFilter = btn.dataset.quizType;
+        ensureTabView('quiz').quizTypeFilter = ui.quizTypeFilter;
+        touchViewState();
+        saveViewMirrorNow();
+        persistState();
         renderToolbar();
       });
     });
 
     const rf = document.getElementById('range-from');
-    if (rf) rf.addEventListener('input', () => { ui.rangeFrom = rf.value; ui.page = 1; renderListOnly(); });
+    if (rf) rf.addEventListener('input', () => { ui.rangeFrom = rf.value; ui.page = 1; schedulePracticeFilterSave(); renderListOnly(); });
     const rt = document.getElementById('range-to');
-    if (rt) rt.addEventListener('input', () => { ui.rangeTo = rt.value; ui.page = 1; renderListOnly(); });
+    if (rt) rt.addEventListener('input', () => { ui.rangeTo = rt.value; ui.page = 1; schedulePracticeFilterSave(); renderListOnly(); });
 
     const sr = document.getElementById('search-input');
-    if (sr) sr.addEventListener('input', () => { ui.search = sr.value; ui.page = 1; renderListOnly(); });
+    if (sr) sr.addEventListener('input', () => { ui.search = sr.value; ui.page = 1; schedulePracticeFilterSave(); renderListOnly(); });
 
     const pp = document.getElementById('sel-per-page');
     if (pp) pp.addEventListener('change', () => {
       state.prefs.perPage = parseInt(pp.value, 10);
       ui.page = 1;
+      resetTabViewPos(ui.mode, 1);
+      saveViewMirrorNow();
       persistState();
       render();
     });
@@ -3489,6 +3869,8 @@ details > summary {
     if (ws) ws.addEventListener('change', () => {
       state.prefs.wrongSort = ws.value;
       ui.page = 1;
+      resetTabViewPos('wrong', 1);
+      saveViewMirrorNow();
       persistState();
       render();
     });
@@ -3497,6 +3879,8 @@ details > summary {
     if (pad) pad.addEventListener('change', () => {
       state.prefs.wrongPad50 = pad.checked;
       ui.page = 1;
+      resetTabViewPos('wrong', 1);
+      saveViewMirrorNow();
       persistState();
       render();
     });
@@ -3566,7 +3950,7 @@ details > summary {
 
   function rerenderSingleCard(key) {
     const q = getQuestionMap().get(key);
-    const el = document.getElementById(`card-${key}`);
+    const el = findCardEl(key);
     if (!q || !el) return;
     const wrap = document.createElement('div');
     wrap.innerHTML = renderQuestionCard(q);
@@ -3602,6 +3986,8 @@ details > summary {
             ui.pendingUnbookmark.delete(key);
             toast('已儲存', 'ok');
           }
+          captureCurrentTabView(key, false);
+          saveViewMirrorNow();
           persistState();
           const nowSaved = idx < 0;
           btn.classList.toggle('saved', nowSaved);
@@ -3610,11 +3996,17 @@ details > summary {
         }
 
         if (action === 'remove-wrong') {
+          const cards = Array.from(document.querySelectorAll('#content-host .q-card'));
+          const curIdx = cards.findIndex(c => c.dataset.key === key);
+          const nextKey = curIdx >= 0
+            ? ((cards[curIdx + 1] && cards[curIdx + 1].dataset.key) || (cards[curIdx - 1] && cards[curIdx - 1].dataset.key) || null)
+            : null;
           delete state.wrongMap[key];
           clearQuizWrongRollback(key);
-          persistStateNow();
           toast('已移出錯題');
           render();
+          captureCurrentTabView(nextKey, false);
+          persistStateNow();
           return;
         }
 
@@ -3622,6 +4014,8 @@ details > summary {
           if (state.quiz.commits && state.quiz.commits[key]) return;
           if (ui.quizPeek.has(key)) ui.quizPeek.delete(key);
           else ui.quizPeek.add(key);
+          captureCurrentTabView(key, false);
+          saveViewMirrorNow();
           rerenderSingleCard(key);
           return;
         }
@@ -3634,6 +4028,7 @@ details > summary {
             return;
           }
           if (!commitQuizQuestion(key)) return;
+          captureCurrentTabView(key, false);
           persistStateNow();
           rerenderSingleCard(key);
           renderQuizDock();
@@ -3643,6 +4038,7 @@ details > summary {
         if (action === 'quiz-uncommit') {
           if (state.quiz.submitted) return;
           if (!uncommitQuizQuestion(key)) return;
+          captureCurrentTabView(key, false);
           persistStateNow();
           rerenderSingleCard(key);
           renderQuizDock();
@@ -3652,6 +4048,8 @@ details > summary {
         if (action === 'redo') {
           delete state.practiceAnswers[key];
           delete ui.pendingMulti[key];
+          captureCurrentTabView(key, false);
+          saveViewMirrorNow();
           persistState();
           rerenderSingleCard(key);
           return;
@@ -3671,6 +4069,8 @@ details > summary {
             } else {
               state.quiz.answers[key] = val;
             }
+            captureCurrentTabView(key, false);
+            saveViewMirrorNow();
             persistState();
             rerenderSingleCard(key);
             renderQuizDock();
@@ -3683,6 +4083,8 @@ details > summary {
             const set = ui.pendingMulti[key];
             if (set.has(val)) set.delete(val);
             else set.add(val);
+            captureCurrentTabView(key, false);
+            saveViewMirrorNow();
             rerenderSingleCard(key);
           } else {
             const ok = isAnswerCorrect(q, val);
@@ -3694,6 +4096,8 @@ details > summary {
               clearQuizWrongRollback(key);
               toast('答對已移出錯題', 'ok');
             }
+            captureCurrentTabView(key, false);
+            saveViewMirrorNow();
             persistState();
             rerenderSingleCard(key);
           }
@@ -3714,6 +4118,8 @@ details > summary {
             clearQuizWrongRollback(key);
             toast('答對已移出錯題', 'ok');
           }
+          captureCurrentTabView(key, false);
+          saveViewMirrorNow();
           persistState();
           rerenderSingleCard(key);
         }
@@ -3759,6 +4165,9 @@ details > summary {
     };
     ui.quizPeek.clear();
     ui.page = 1;
+    ensureTabView('quiz').quizTypeFilter = ui.quizTypeFilter;
+    resetTabViewPos('quiz', 1);
+    scrollSuppressUntil = Date.now() + 700;
     persistStateNow();
     render();
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -3821,6 +4230,8 @@ details > summary {
     state.quizHistory = state.quizHistory.slice(0, 50);
 
     ui.page = 1;
+    resetTabViewPos('quiz', 1);
+    scrollSuppressUntil = Date.now() + 700;
     persistStateNow();
     render();
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -3846,13 +4257,28 @@ details > summary {
         const idx = parseInt(btn.dataset.jump, 10);
         const key = q.ids[idx];
         state.quiz.viewFilter = 'ALL';
-        ui.page = perPage > 0 ? Math.floor(idx / perPage) + 1 : 1;
+        const targetPage = perPage > 0 ? Math.floor(idx / perPage) + 1 : 1;
+        ui.page = targetPage;
+        const tv = ensureTabView('quiz');
+        tv.page = targetPage;
+        tv.questionKey = key;
+        tv.offsetTop = Math.round(Math.max(0, (window.innerHeight - getHeaderBottom()) * 0.25));
+        tv.scrollY = 0;
+        touchViewState();
+        saveViewMirrorNow();
+        scrollSuppressUntil = Date.now() + 900;
         closeModal('modal-palette');
         render();
         setTimeout(() => {
-          const card = document.getElementById(`card-${key}`);
+          const card = findCardEl(key);
           if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }, 60);
+        setTimeout(() => {
+          if (ui.mode === 'quiz') {
+            captureCurrentTabView(key, false);
+            saveViewMirrorNow();
+          }
+        }, 950);
       });
     });
     openModal('modal-palette');
@@ -4052,7 +4478,15 @@ details > summary {
       toast(`已追加 ${added} 題`, 'ok');
     }
 
-    ui.page = 1;
+    if (mode === 'replace') {
+      state.viewState = createEmptyViewState();
+      state.viewState.lastMode = ui.mode;
+      touchViewState();
+      loadTabIntoUI(ui.mode);
+    } else {
+      ui.page = 1;
+      resetTabViewPos(ui.mode, 1);
+    }
     ui.pendingMulti = {};
     ui.pendingUnbookmark.clear();
     persistStateNow();
@@ -4080,6 +4514,7 @@ details > summary {
   }
 
   function exportStandaloneHTML() {
+    if (Date.now() >= scrollSuppressUntil) captureCurrentTabView(undefined, false);
     const stamp = new Date().toISOString();
     const exportData = { ...state, exportedAt: stamp };
     const payload = JSON.stringify(exportData)
@@ -4095,6 +4530,7 @@ details > summary {
   }
 
   function exportJSON() {
+    if (Date.now() >= scrollSuppressUntil) captureCurrentTabView(undefined, false);
     const exportData = { ...state, exportedAt: new Date().toISOString() };
     triggerDownload(
       new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json;charset=utf-8' }),
@@ -4165,10 +4601,15 @@ details > summary {
       btn.addEventListener('click', () => {
         const nextMode = btn.dataset.mode;
         if (nextMode === ui.mode) return;
-        ui.mode = nextMode;
-        ui.page = 1;
-        ui.pendingUnbookmark.clear();
-        render();
+        clearTimeout(scrollSaveTimer);
+        scrollSaveTimer = null;
+        if (Date.now() >= scrollSuppressUntil) {
+          captureCurrentTabView(undefined, false);
+        }
+        loadTabIntoUI(nextMode);
+        touchViewState();
+        saveViewMirrorNow();
+        render({ restoreView: true });
       });
     });
 
@@ -4191,11 +4632,21 @@ details > summary {
       });
     });
 
-    window.addEventListener('beforeunload', () => {
-      if (saveTimer) flushPersist();
-    });
+    window.addEventListener('scroll', () => {
+      if (Date.now() < scrollSuppressUntil) return;
+      clearTimeout(scrollSaveTimer);
+      scrollSaveTimer = setTimeout(() => {
+        if (Date.now() < scrollSuppressUntil) return;
+        captureCurrentTabView(undefined, true);
+        saveViewMirrorNow();
+      }, 150);
+    }, { passive: true });
+
+    window.addEventListener('beforeunload', flushOnLeave);
+    window.addEventListener('pagehide', flushOnLeave);
+    window.addEventListener('freeze', flushOnLeave);
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden' && saveTimer) flushPersist();
+      if (document.visibilityState === 'hidden') flushOnLeave();
     });
 
     document.addEventListener('keydown', e => {
@@ -4296,14 +4747,14 @@ details > summary {
       try {
         const parsed = JSON.parse(await file.text());
         state = normalizeState(parsed);
+        touchViewState();
         applyTheme(state.prefs.theme);
-        ui.page = 1;
         ui.pendingMulti = {};
-        ui.pendingUnbookmark.clear();
         ui.quizPeek.clear();
+        loadTabIntoUI(state.viewState.lastMode);
         persistStateNow();
         closeModal('modal-backup');
-        render();
+        render({ restoreView: true });
         toast('已還原 JSON 備份', 'ok');
       } catch (_) {
         toast('JSON 檔案無效', 'err');
@@ -4332,6 +4783,8 @@ details > summary {
       state.quiz.commits = {};
       ui.pendingMulti = {};
       ui.quizPeek.clear();
+      resetTabViewPos('quiz', 1);
+      if (ui.mode === 'quiz') ui.page = 1;
       persistStateNow();
       openBackupModal();
       render();
@@ -4347,6 +4800,8 @@ details > summary {
           state.quiz.commits[k].addedAt = null;
         }
       }
+      resetTabViewPos('wrong', 1);
+      if (ui.mode === 'wrong') ui.page = 1;
       persistStateNow();
       openBackupModal();
       render();
@@ -4358,13 +4813,13 @@ details > summary {
       const theme = state.prefs.theme;
       state = createEmptyState();
       state.prefs.theme = theme;
-      ui.page = 1;
+      touchViewState();
       ui.pendingMulti = {};
-      ui.pendingUnbookmark.clear();
       ui.quizPeek.clear();
+      loadTabIntoUI('practice');
       persistStateNow();
       closeModal('modal-backup');
-      render();
+      render({ restoreView: true });
       toast('已重置全部資料');
     });
 
@@ -4374,10 +4829,13 @@ details > summary {
         const stamp = ui.pendingEmbedded.exportedAt || 'applied';
         state = normalizeState(ui.pendingEmbedded);
         state.appliedBackupStamp = stamp;
+        touchViewState();
+        ui.pendingMulti = {};
         ui.quizPeek.clear();
         applyTheme(state.prefs.theme);
+        loadTabIntoUI(state.viewState.lastMode);
         persistStateNow();
-        render();
+        render({ restoreView: true });
         toast('已還原內嵌備份', 'ok');
       }
       ui.pendingEmbedded = null;
@@ -4396,9 +4854,13 @@ details > summary {
 
   // --- Boot ---
   async function init() {
+    if ('scrollRestoration' in history) {
+      history.scrollRestoration = 'manual';
+    }
     bindGlobalEvents();
     state = await loadLocalState();
 
+    let appliedEmbedded = false;
     const embedded = readEmbeddedBackup();
     if (embedded) {
       const stamp = embedded.exportedAt || 'embedded';
@@ -4406,7 +4868,9 @@ details > summary {
       if (!hasLocal) {
         state = normalizeState(embedded);
         state.appliedBackupStamp = stamp;
-        persistState();
+        touchViewState();
+        persistStateNow();
+        appliedEmbedded = true;
       } else if (state.appliedBackupStamp !== stamp) {
         ui.pendingEmbedded = embedded;
         const ec = Array.isArray(embedded.questions) ? embedded.questions.length : 0;
@@ -4415,12 +4879,22 @@ details > summary {
       }
     }
 
+    if (!appliedEmbedded) {
+      const lsView = loadViewMirror();
+      const stateViewTs = state.viewState ? (state.viewState.updatedAt || 0) : 0;
+      if (lsView && lsView.updatedAt > stateViewTs) {
+        state.viewState = lsView;
+      }
+      lastPersistedViewTs = state.viewState ? (state.viewState.updatedAt || 0) : 0;
+    }
+
     if (navigator.storage && navigator.storage.persist) {
       navigator.storage.persist().catch(() => {});
     }
 
+    loadTabIntoUI(ensureViewState().lastMode);
     applyTheme(state.prefs.theme);
-    render();
+    render({ restoreView: true });
     ui.timerHandle = setInterval(updateQuizTimerDisplay, 1000);
   }
 
