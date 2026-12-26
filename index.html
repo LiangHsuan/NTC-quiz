@@ -1789,6 +1789,38 @@ details > summary {
     background-size: 12px 12px;
   }
 }
+
+/* Fixed app shell: header stays still while the question area scrolls independently. */
+html, body {
+  height: 100%;
+}
+body {
+  min-height: 0;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.app-header {
+  position: relative;
+  top: auto;
+  flex: 0 0 auto;
+  z-index: 40;
+}
+.container {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  margin: 0 auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: auto;
+  touch-action: pan-y;
+  scrollbar-gutter: stable;
+}
+
 </style>
 </head>
 <body>
@@ -2439,6 +2471,8 @@ details > summary {
     return null;
   }
 
+  function getScrollHost() { return document.querySelector('.container'); }
+
   function getHeaderBottom() {
     const header = document.querySelector('.app-header');
     return header ? header.getBoundingClientRect().bottom : 0;
@@ -2530,7 +2564,8 @@ details > summary {
     }
 
     const headerBottom = getHeaderBottom();
-    const curScrollY = Math.max(0, Math.round(window.scrollY || 0));
+    const scrollHost = getScrollHost();
+    const curScrollY = Math.max(0, Math.round(scrollHost ? scrollHost.scrollTop : 0));
 
     if (preferredKey) {
       const el = findCardEl(preferredKey);
@@ -2592,12 +2627,15 @@ details > summary {
           const minOff = -Math.max(0, el.offsetHeight - 60);
           const rawOff = Number.isFinite(tv.offsetTop) ? tv.offsetTop : 0;
           const clampedOff = Math.max(minOff, Math.min(maxOff, rawOff));
-          const targetY = Math.max(0, Math.round(window.scrollY + cardRect.top - headerBottom - clampedOff));
-          window.scrollTo(0, targetY);
+          const scrollHost = getScrollHost();
+          const hostTop = scrollHost ? scrollHost.getBoundingClientRect().top : headerBottom;
+          const targetY = Math.max(0, Math.round((scrollHost ? scrollHost.scrollTop : 0) + cardRect.top - hostTop - clampedOff));
+          if (scrollHost) scrollHost.scrollTo({ top: targetY, behavior: 'auto' });
           return;
         }
       }
-      window.scrollTo(0, 0);
+      const scrollHost = getScrollHost();
+      if (scrollHost) scrollHost.scrollTo({ top: 0, behavior: 'auto' });
     };
 
     applyScroll();
@@ -4276,7 +4314,7 @@ details > summary {
     scrollSuppressUntil = Date.now() + 700;
     persistStateNow();
     render();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    getScrollHost()?.scrollTo({ top: 0, behavior: 'smooth' });
     toast(`已抽出 ${chosen.length} 題`);
   }
 
@@ -4340,7 +4378,7 @@ details > summary {
     scrollSuppressUntil = Date.now() + 700;
     persistStateNow();
     render();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    getScrollHost()?.scrollTo({ top: 0, behavior: 'smooth' });
     const extra = finalStats.unanswered > 0 ? `（未作答 ${finalStats.unanswered} 題未紀錄）` : '';
     toast(`提交完成：${score} 分${extra}`, score >= 60 ? 'ok' : '');
   }
@@ -4769,7 +4807,7 @@ details > summary {
       });
     });
 
-    window.addEventListener('scroll', () => {
+    getScrollHost()?.addEventListener('scroll', () => {
       if (Date.now() < scrollSuppressUntil) return;
       clearTimeout(scrollSaveTimer);
       scrollSaveTimer = setTimeout(() => {
@@ -4817,11 +4855,9 @@ details > summary {
         return;
       }
       if (e.touches.length !== 1 || lastSingleTouchY === null) return;
-      const touchY = e.touches[0].clientY;
-      const movingDownAtPageTop = (window.scrollY || document.documentElement.scrollTop || 0) <= 0 && touchY > lastSingleTouchY;
-      const insideModalScroller = Boolean(e.target.closest('.modal-body, .preview-wrap, textarea'));
-      if (movingDownAtPageTop && !insideModalScroller) e.preventDefault();
-      lastSingleTouchY = touchY;
+      // Let the browser handle native momentum and rubber-band feedback.
+      // The document itself is locked; only .container (or a modal) can scroll.
+      lastSingleTouchY = e.touches[0].clientY;
     }, { passive: false });
     document.addEventListener('touchend', () => { lastSingleTouchY = null; }, { passive: true });
     let lastTouchEnd = 0;
