@@ -188,55 +188,7 @@ button:disabled {
 }
 
 
-/* iOS Home Screen standalone: keep the entire top safe-area an opaque,
-   theme-matched surface. The pseudo-element is a paint layer only; it does
-   not blur or sample the scrolling content underneath. */
-html {
-  background: var(--surface) !important;
-  background-color: var(--surface) !important;
-  background-image: none !important;
-}
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0 0 auto 0;
-  height: env(safe-area-inset-top, 0px);
-  z-index: 1001;
-  pointer-events: none;
-  background: var(--surface) !important;
-  background-color: var(--surface) !important;
-  background-image: none !important;
-  opacity: 1 !important;
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
-  transform: translateZ(0);
-}
-.app-header {
-  position: sticky;
-  top: 0;
-  z-index: 1002;
-  background: var(--surface) !important;
-  background-color: var(--surface) !important;
-  background-image: none !important;
-  opacity: 1 !important;
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
-  isolation: isolate;
-}
-.app-header::before,
-.app-header::after {
-  content: none !important;
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
-}
-@media (display-mode: standalone) {
-  html, body {
-    background-color: var(--surface) !important;
-  }
-  .app-header {
-    padding-top: env(safe-area-inset-top, 0px);
-  }
-}
+/* Top safe area is now painted by the header itself; no separate overlay. */
 
 .header-inner {
   max-width: 1020px;
@@ -1874,6 +1826,43 @@ body {
   overscroll-behavior-y: auto;
   touch-action: pan-y;
   scrollbar-gutter: stable;
+}
+
+
+/* Final iOS standalone top-area rules.
+   Keep the safe-area and header in one single painted surface. */
+@media (display-mode: standalone) {
+  html, body {
+    background: var(--surface) !important;
+    background-color: var(--surface) !important;
+  }
+  body {
+    padding-top: 0 !important;
+  }
+  .app-header {
+    position: relative !important;
+    top: auto !important;
+    z-index: 100 !important;
+    flex: 0 0 auto !important;
+    padding-top: env(safe-area-inset-top, 0px) !important;
+    background: var(--surface) !important;
+    background-color: var(--surface) !important;
+    background-image: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    isolation: auto !important;
+  }
+  .app-header::before,
+  .app-header::after {
+    content: none !important;
+    display: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  .container {
+    position: relative;
+    z-index: 1;
+  }
 }
 
 </style>
