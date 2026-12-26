@@ -99,8 +99,9 @@
 
 html {
   min-height: 100%;
-  background: var(--surface);
+  background: var(--bg);
   -webkit-text-size-adjust: 100%;
+  overscroll-behavior-y: none;
 }
 
 html, body {
@@ -111,12 +112,23 @@ html, body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   touch-action: pan-x pan-y;
+  overscroll-behavior-y: none;
 }
 
 body {
   min-height: 100vh;
   min-height: 100dvh;
   background: var(--bg);
+}
+
+/* Keep all theme-dependent surfaces in lockstep during a theme switch. */
+html.theme-transitioning,
+html.theme-transitioning *,
+html.theme-transitioning *::before,
+html.theme-transitioning *::after {
+  transition-property: background-color, border-color, color, fill, stroke, box-shadow !important;
+  transition-duration: 220ms !important;
+  transition-timing-function: ease !important;
 }
 
 button, input, select, textarea {
@@ -2170,7 +2182,8 @@ details > summary {
     importSkipHeader: false,
     importParsed: [],
     pendingEmbedded: null,
-    timerHandle: null
+    timerHandle: null,
+    wrongPadCache: null
   };
 
   // --- SVG helpers ---
@@ -2411,6 +2424,8 @@ details > summary {
 
   // --- Per-Tab View Position Memory ---
   let scrollSaveTimer = null;
+  let filterSaveTimer = null;
+  let themeTransitionTimer = null;
   let scrollSuppressUntil = 0;
 
   function findCardEl(key) {
@@ -2564,6 +2579,8 @@ details > summary {
     scrollSuppressUntil = Date.now() + 450;
     clearTimeout(scrollSaveTimer);
     scrollSaveTimer = null;
+    clearTimeout(filterSaveTimer);
+    filterSaveTimer = null;
 
     const applyScroll = () => {
       if (restoredKey) {
@@ -2593,6 +2610,8 @@ details > summary {
   function flushOnLeave() {
     clearTimeout(scrollSaveTimer);
     scrollSaveTimer = null;
+    clearTimeout(filterSaveTimer);
+    filterSaveTimer = null;
     if (Date.now() >= scrollSuppressUntil) {
       captureCurrentTabView(undefined, false);
     }
@@ -2618,25 +2637,46 @@ details > summary {
   }
 
   // --- Theme ---
-  function applyTheme(theme) {
+  function applyTheme(theme, animate = false) {
     const t = theme === 'light' ? 'light' : 'dark';
     const barColor = t === 'dark' ? '#131c31' : '#ffffff';
+    const root = document.documentElement;
 
-    document.documentElement.setAttribute('data-theme', t);
-    document.documentElement.style.colorScheme = t;
+    clearTimeout(themeTransitionTimer);
+    if (animate) {
+      root.classList.add('theme-transitioning');
+    } else {
+      root.classList.remove('theme-transitioning');
+    }
+
+    root.setAttribute('data-theme', t);
+    root.style.colorScheme = t;
 
     const icon = document.getElementById('theme-icon');
     if (icon) icon.innerHTML = t === 'dark' ? ICONS.sun : ICONS.moon;
 
-    document.querySelectorAll('meta[name="theme-color"]').forEach(el => el.remove());
-    const metaTheme = document.createElement('meta');
+    // Update the existing browser-chrome color meta instead of removing/recreating it,
+    // which can otherwise cause a brief mismatched strip on mobile browsers.
+    let metaTheme = document.getElementById('meta-theme-color') || document.querySelector('meta[name="theme-color"]');
+    if (!metaTheme) {
+      metaTheme = document.createElement('meta');
+      metaTheme.name = 'theme-color';
+      metaTheme.id = 'meta-theme-color';
+      document.head.appendChild(metaTheme);
+    }
     metaTheme.name = 'theme-color';
     metaTheme.id = 'meta-theme-color';
     metaTheme.content = barColor;
-    document.head.appendChild(metaTheme);
 
     const metaCS = document.getElementById('meta-color-scheme');
     if (metaCS) metaCS.content = t;
+
+    if (animate) {
+      themeTransitionTimer = setTimeout(() => {
+        root.classList.remove('theme-transitioning');
+        themeTransitionTimer = null;
+      }, 260);
+    }
   }
 
   // --- Normalization & Parsing ---
@@ -2670,6 +2710,14 @@ details > summary {
         return 'SINGLE';
       }
     }
+    // With no explicit type, non-TF A/B option text is stronger evidence of a
+    // choice question than numeric answers such as 0/1/2 (which TF parsing accepts).
+    const hasABOptions = Boolean((optMap.A || '').trim() || (optMap.B || '').trim());
+    if (!t && hasABOptions && !isTFOptionText(optMap.A, optMap.B)) {
+      const choiceLetters = extractMCLetters(ansCell);
+      return choiceLetters.length >= 2 ? 'MULTI' : 'SINGLE';
+    }
+
     // Infer from answer
     const aNorm = normalizeTFAnswer(ansCell, optMap);
     const hasRealOptions = ['C', 'D', 'E'].some(k => (optMap[k] || '').trim() !== '');
@@ -3162,8 +3210,28 @@ details > summary {
         if (ui.typeFilter !== 'ALL') {
           pool = pool.filter(q => q.type === ui.typeFilter);
         }
-        pool = shuffle(pool);
-        list = list.concat(pool.slice(0, 50 - list.length));
+
+        // Only redraw the supplement when the actual wrong-question set, type,
+        // sort mode, or question pool changes. Pagination/rerendering now reuses
+        // exactly the same keys, so pages and reset actions see one fixed set.
+        const signature = JSON.stringify({
+          type: ui.typeFilter,
+          sort: state.prefs.wrongSort || 'count',
+          wrong: wrongList.map(q => q.key).slice().sort(),
+          pool: pool.map(q => q.key)
+        });
+        if (!ui.wrongPadCache || ui.wrongPadCache.signature !== signature) {
+          ui.wrongPadCache = {
+            signature,
+            keys: shuffle(pool).slice(0, 50 - list.length).map(q => q.key)
+          };
+        }
+        const supplement = ui.wrongPadCache.keys
+          .map(k => qMap.get(k))
+          .filter(q => q && !have.has(q.key));
+        list = list.concat(supplement.slice(0, 50 - list.length));
+      } else if (!state.prefs.wrongPad50) {
+        ui.wrongPadCache = null;
       }
     }
     return list;
@@ -3840,8 +3908,11 @@ details > summary {
     tv.rangeTo = ui.rangeTo;
     tv.search = ui.search;
     resetTabViewPos('practice', 1);
-    clearTimeout(scrollSaveTimer);
-    scrollSaveTimer = setTimeout(saveViewMirrorNow, 150);
+    clearTimeout(filterSaveTimer);
+    filterSaveTimer = setTimeout(() => {
+      filterSaveTimer = null;
+      saveViewMirrorNow();
+    }, 150);
   }
 
   function bindToolbarEvents() {
@@ -3909,6 +3980,7 @@ details > summary {
     const pad = document.getElementById('chk-pad50');
     if (pad) pad.addEventListener('change', () => {
       state.prefs.wrongPad50 = pad.checked;
+      ui.wrongPadCache = null;
       ui.page = 1;
       resetTabViewPos('wrong', 1);
       saveViewMirrorNow();
@@ -4277,8 +4349,9 @@ details > summary {
     const grid = document.getElementById('palette-grid');
     const q = state.quiz;
     const qMap = getQuestionMap();
+    const validQuizKeys = q.ids.filter(k => qMap.has(k));
     const perPage = Number(state.prefs.perPage);
-    grid.innerHTML = q.ids.map((k, i) => {
+    grid.innerHTML = validQuizKeys.map((k, i) => {
       const commit = q.commits && q.commits[k];
       const hasAns = hasQuizAnswer(q.answers[k]);
       const cls = ['pal-btn'];
@@ -4289,7 +4362,8 @@ details > summary {
     grid.querySelectorAll('[data-jump]').forEach(btn => {
       btn.addEventListener('click', () => {
         const idx = parseInt(btn.dataset.jump, 10);
-        const key = q.ids[idx];
+        const key = validQuizKeys[idx];
+        if (!key) return;
         state.quiz.viewFilter = 'ALL';
         const targetPage = perPage > 0 ? Math.floor(idx / perPage) + 1 : 1;
         ui.page = targetPage;
@@ -4481,21 +4555,41 @@ details > summary {
     const mode = state.questions.length === 0 ? 'replace' : (modeEl ? modeEl.value : 'replace');
 
     if (mode === 'replace') {
+      const oldByKey = new Map(state.questions.map(q => [q.key, q]));
+      const sameQuestionContent = (a, b) => Boolean(a && b &&
+        a.id === b.id && a.numId === b.numId && a.type === b.type &&
+        a.answer === b.answer && a.question === b.question &&
+        (a.explain || '') === (b.explain || '') &&
+        JSON.stringify(a.options || {}) === JSON.stringify(b.options || {}));
+
       state.questions = ui.importParsed.slice();
-      const validKeys = new Set(state.questions.map(q => q.key));
-      state.savedIds = state.savedIds.filter(k => validKeys.has(k));
+      const unchangedKeys = new Set(
+        state.questions
+          .filter(q => sameQuestionContent(oldByKey.get(q.key), q))
+          .map(q => q.key)
+      );
+      // Same q_${id} key does not mean same question. Keep saved/wrong/answer
+      // history only if the imported question under that key is byte-for-byte
+      // equivalent in its normalized content.
+      state.savedIds = state.savedIds.filter(k => unchangedKeys.has(k));
       for (const k of Object.keys(state.wrongMap)) {
-        if (!validKeys.has(k)) delete state.wrongMap[k];
+        if (!unchangedKeys.has(k)) delete state.wrongMap[k];
       }
       for (const k of Object.keys(state.practiceAnswers)) {
-        if (!validKeys.has(k)) delete state.practiceAnswers[k];
+        if (!unchangedKeys.has(k)) delete state.practiceAnswers[k];
       }
       state.quiz.active = false;
       state.quiz.submitted = false;
       state.quiz.ids = [];
       state.quiz.answers = {};
       state.quiz.commits = {};
+      state.quiz.startedAt = 0;
+      state.quiz.submittedAt = null;
+      state.quiz.score = null;
+      state.quiz.correctCount = null;
+      state.quiz.total = 0;
       ui.quizPeek.clear();
+      ui.wrongPadCache = null;
     } else {
       const existing = new Set(state.questions.map(q => q.key));
       let added = 0;
@@ -4554,11 +4648,17 @@ details > summary {
     const payload = JSON.stringify(exportData)
       .replace(/</g, '\\u003c')
       .replace(/-->/g, '--\\u003e');
-    const re = /<script id="ntc-embedded-backup" type="application\/json">[\s\S]*?<\/script>/;
-    const html = PRISTINE_HTML.replace(
-      re,
-      () => `<script id="ntc-embedded-backup" type="application/json">${payload}<\/script>`
-    );
+
+    // Parse the pristine document and update the exact embedded-backup element.
+    // This avoids relying on serialized attribute order or a fragile HTML regex.
+    const exportDoc = new DOMParser().parseFromString(PRISTINE_HTML, 'text/html');
+    const backupNode = exportDoc.getElementById('ntc-embedded-backup');
+    if (!backupNode) {
+      toast('無法建立獨立 HTML：找不到內嵌備份節點', 'err');
+      return;
+    }
+    backupNode.textContent = payload;
+    const html = '<!DOCTYPE html>\n' + exportDoc.documentElement.outerHTML;
     triggerDownload(new Blob([html], { type: 'text/html;charset=utf-8' }), `NTC大會考模擬_備份_${dateStamp()}.html`);
     toast('已下載獨立 HTML 備份', 'ok');
   }
@@ -4637,6 +4737,9 @@ details > summary {
         if (nextMode === ui.mode) return;
         clearTimeout(scrollSaveTimer);
         scrollSaveTimer = null;
+        clearTimeout(filterSaveTimer);
+        filterSaveTimer = null;
+        if (ui.mode === 'wrong' && nextMode !== 'wrong') ui.wrongPadCache = null;
         if (Date.now() >= scrollSuppressUntil) {
           captureCurrentTabView(undefined, false);
         }
@@ -4649,7 +4752,7 @@ details > summary {
 
     document.getElementById('btn-toggle-theme').addEventListener('click', () => {
       state.prefs.theme = state.prefs.theme === 'dark' ? 'light' : 'dark';
-      applyTheme(state.prefs.theme);
+      applyTheme(state.prefs.theme, true);
       persistState();
     });
 
@@ -4699,12 +4802,28 @@ details > summary {
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(evt => {
       document.addEventListener(evt, e => e.preventDefault(), { passive: false });
     });
+    let lastSingleTouchY = null;
     document.addEventListener('touchstart', e => {
-      if (e.touches.length > 1) e.preventDefault();
+      if (e.touches.length > 1) {
+        e.preventDefault();
+        lastSingleTouchY = null;
+        return;
+      }
+      lastSingleTouchY = e.touches.length === 1 ? e.touches[0].clientY : null;
     }, { passive: false });
     document.addEventListener('touchmove', e => {
-      if (e.touches.length > 1) e.preventDefault();
+      if (e.touches.length > 1) {
+        e.preventDefault();
+        return;
+      }
+      if (e.touches.length !== 1 || lastSingleTouchY === null) return;
+      const touchY = e.touches[0].clientY;
+      const movingDownAtPageTop = (window.scrollY || document.documentElement.scrollTop || 0) <= 0 && touchY > lastSingleTouchY;
+      const insideModalScroller = Boolean(e.target.closest('.modal-body, .preview-wrap, textarea'));
+      if (movingDownAtPageTop && !insideModalScroller) e.preventDefault();
+      lastSingleTouchY = touchY;
     }, { passive: false });
+    document.addEventListener('touchend', () => { lastSingleTouchY = null; }, { passive: true });
     let lastTouchEnd = 0;
     document.addEventListener('touchend', e => {
       const now = Date.now();
