@@ -2448,7 +2448,6 @@ details > summary {
   let scrollSaveTimer = null;
   let filterSaveTimer = null;
   let themeTransitionTimer = null;
-  let themeMetaAnimationFrame = null;
   let scrollSuppressUntil = 0;
 
   function findCardEl(key) {
@@ -2660,90 +2659,6 @@ details > summary {
   }
 
   // --- Theme ---
-  // The page header transitions with CSS over 220ms. Animate the browser/PWA
-  // theme-color meta value over the same interval and with the same `ease`
-  // curve, instead of switching the status-area color instantly.
-  function animateMetaThemeColor(metaTheme, targetColor, animate) {
-    if (themeMetaAnimationFrame !== null) {
-      cancelAnimationFrame(themeMetaAnimationFrame);
-      themeMetaAnimationFrame = null;
-    }
-
-    if (!animate || !window.requestAnimationFrame) {
-      metaTheme.content = targetColor;
-      return;
-    }
-
-    function toRgb(hex) {
-      const match = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
-      if (!match) return null;
-      const value = match[1];
-      return [
-        parseInt(value.slice(0, 2), 16),
-        parseInt(value.slice(2, 4), 16),
-        parseInt(value.slice(4, 6), 16)
-      ];
-    }
-
-    // CSS `ease` is cubic-bezier(0.25, 0.1, 0.25, 1).
-    function easeProgress(x) {
-      const cx = 3 * 0.25;
-      const bx = 3 * (0.25 - 0.25) - cx;
-      const ax = 1 - cx - bx;
-      const cy = 3 * 0.1;
-      const by = 3 * (1 - 0.1) - cy;
-      const ay = 1 - cy - by;
-      const sampleX = t => ((ax * t + bx) * t + cx) * t;
-      const sampleY = t => ((ay * t + by) * t + cy) * t;
-      const derivativeX = t => (3 * ax * t + 2 * bx) * t + cx;
-
-      let t = x;
-      for (let i = 0; i < 8; i++) {
-        const error = sampleX(t) - x;
-        if (Math.abs(error) < 1e-6) break;
-        const derivative = derivativeX(t);
-        if (Math.abs(derivative) < 1e-6) break;
-        t -= error / derivative;
-      }
-      if (t < 0 || t > 1 || Math.abs(sampleX(t) - x) > 1e-5) {
-        let low = 0;
-        let high = 1;
-        for (let i = 0; i < 16; i++) {
-          t = (low + high) / 2;
-          if (sampleX(t) < x) low = t;
-          else high = t;
-        }
-      }
-      return sampleY(Math.max(0, Math.min(1, t)));
-    }
-
-    const from = toRgb(metaTheme.content);
-    const to = toRgb(targetColor);
-    if (!from || !to) {
-      metaTheme.content = targetColor;
-      return;
-    }
-
-    const duration = 220;
-    const startedAt = performance.now();
-    function step(now) {
-      const linear = Math.min(1, Math.max(0, (now - startedAt) / duration));
-      const eased = easeProgress(linear);
-      const rgb = from.map((value, index) =>
-        Math.round(value + (to[index] - value) * eased)
-      );
-      metaTheme.content = '#' + rgb.map(value => value.toString(16).padStart(2, '0')).join('');
-
-      if (linear < 1) {
-        themeMetaAnimationFrame = requestAnimationFrame(step);
-      } else {
-        metaTheme.content = targetColor;
-        themeMetaAnimationFrame = null;
-      }
-    }
-    themeMetaAnimationFrame = requestAnimationFrame(step);
-  }
-
   function applyTheme(theme, animate = false) {
     const t = theme === 'light' ? 'light' : 'dark';
     const barColor = t === 'dark' ? '#131c31' : '#ffffff';
@@ -2773,7 +2688,7 @@ details > summary {
     }
     metaTheme.name = 'theme-color';
     metaTheme.id = 'meta-theme-color';
-    animateMetaThemeColor(metaTheme, barColor, animate);
+    metaTheme.content = barColor;
 
     const metaCS = document.getElementById('meta-color-scheme');
     if (metaCS) metaCS.content = t;
