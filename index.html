@@ -244,9 +244,11 @@ button:disabled {
   white-space: nowrap;
 }
 
-.btn:hover:not(:disabled) {
-  background: var(--surface-hover);
-  border-color: var(--border-strong);
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover:not(:disabled) {
+    background: var(--surface-hover);
+    border-color: var(--border-strong);
+  }
 }
 
 .btn:active:not(:disabled) {
@@ -259,9 +261,11 @@ button:disabled {
   color: #fff;
 }
 
-.btn-primary:hover:not(:disabled) {
-  background: var(--primary-hover);
-  border-color: var(--primary-hover);
+@media (hover: hover) and (pointer: fine) {
+  .btn-primary:hover:not(:disabled) {
+    background: var(--primary-hover);
+    border-color: var(--primary-hover);
+  }
 }
 
 .btn-danger {
@@ -270,10 +274,12 @@ button:disabled {
   background: var(--danger-soft);
 }
 
-.btn-danger:hover:not(:disabled) {
-  background: var(--danger);
-  border-color: var(--danger);
-  color: #fff;
+@media (hover: hover) and (pointer: fine) {
+  .btn-danger:hover:not(:disabled) {
+    background: var(--danger);
+    border-color: var(--danger);
+    color: #fff;
+  }
 }
 
 .btn-icon {
@@ -294,10 +300,12 @@ button:disabled {
   color: var(--text-secondary);
 }
 
-.btn-ghost:hover:not(:disabled) {
-  background: var(--surface-hover);
-  border-color: transparent;
-  color: var(--text);
+@media (hover: hover) and (pointer: fine) {
+  .btn-ghost:hover:not(:disabled) {
+    background: var(--surface-hover);
+    border-color: transparent;
+    color: var(--text);
+  }
 }
 
 /* Main container */
@@ -337,9 +345,11 @@ button:disabled {
   white-space: nowrap;
 }
 
-.mode-btn:hover {
-  background: var(--surface-alt);
-  color: var(--text);
+@media (hover: hover) and (pointer: fine) {
+  .mode-btn:hover {
+    background: var(--surface-alt);
+    color: var(--text);
+  }
 }
 
 .mode-btn.active {
@@ -393,8 +403,10 @@ button:disabled {
   white-space: nowrap;
 }
 
-.seg-btn:hover {
-  color: var(--text);
+@media (hover: hover) and (pointer: fine) {
+  .seg-btn:hover {
+    color: var(--text);
+  }
 }
 
 .seg-btn.active {
@@ -598,10 +610,12 @@ button:disabled {
   transition: all 0.14s;
 }
 
-.page-btn:hover:not(:disabled) {
-  border-color: var(--primary-border);
-  background: var(--primary-soft);
-  color: var(--primary);
+@media (hover: hover) and (pointer: fine) {
+  .page-btn:hover:not(:disabled) {
+    border-color: var(--primary-border);
+    background: var(--primary-soft);
+    color: var(--primary);
+  }
 }
 
 .page-btn.active {
@@ -784,9 +798,11 @@ button:disabled {
   word-break: break-word;
 }
 
-.opt-btn:hover:not(:disabled) {
-  border-color: var(--primary-border);
-  background: var(--primary-soft);
+@media (hover: hover) and (pointer: fine) {
+  .opt-btn:not(:disabled):not(.selected):not(.no-hover):hover {
+    border-color: var(--border-strong);
+    background: var(--surface-hover);
+  }
 }
 
 .opt-key {
@@ -945,10 +961,12 @@ button:disabled {
   color: var(--primary);
 }
 
-.btn-uncommit:hover:not(:disabled) {
-  border-color: var(--danger-border);
-  background: var(--danger-soft);
-  color: var(--danger);
+@media (hover: hover) and (pointer: fine) {
+  .btn-uncommit:hover:not(:disabled) {
+    border-color: var(--danger-border);
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
 }
 
 .palette-legend {
@@ -1172,9 +1190,16 @@ button:disabled {
   gap: 10px;
 }
 
-.dropzone:hover, .dropzone.dragover {
+.dropzone.dragover {
   border-color: var(--primary);
   background: var(--primary-soft);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .dropzone:hover {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+  }
 }
 
 .paste-area {
@@ -4084,13 +4109,36 @@ details > summary {
     renderPager('pager-bottom-host', total, ui.page, totalPages, true);
   }
 
-  function rerenderSingleCard(key) {
+  function rerenderSingleCard(key, suppressHoverVal = null) {
     const q = getQuestionMap().get(key);
     const el = findCardEl(key);
     if (!q || !el) return;
     const wrap = document.createElement('div');
     wrap.innerHTML = renderQuestionCard(q);
     const next = wrap.firstElementChild;
+
+    if (suppressHoverVal !== null) {
+      const targetBtn = Array.from(next.querySelectorAll('[data-action="pick"]'))
+        .find(b => b.dataset.val === suppressHoverVal);
+      if (targetBtn) {
+        targetBtn.classList.add('no-hover');
+        const clearNoHover = () => {
+          targetBtn.classList.remove('no-hover');
+          targetBtn.removeEventListener('pointerleave', clearNoHover);
+          targetBtn.removeEventListener('mouseleave', clearNoHover);
+          document.removeEventListener('pointermove', onMoveOutside);
+        };
+        const onMoveOutside = ev => {
+          if (!targetBtn.isConnected || !targetBtn.contains(ev.target)) {
+            clearNoHover();
+          }
+        };
+        targetBtn.addEventListener('pointerleave', clearNoHover);
+        targetBtn.addEventListener('mouseleave', clearNoHover);
+        document.addEventListener('pointermove', onMoveOutside, { passive: true });
+      }
+    }
+
     el.replaceWith(next);
     bindSingleCardEvents(next);
   }
@@ -4105,7 +4153,7 @@ details > summary {
     const qMap = getQuestionMap();
 
     card.querySelectorAll('[data-action]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', e => {
         const action = btn.dataset.action;
         const key = btn.dataset.key;
         const q = qMap.get(key);
@@ -4196,12 +4244,19 @@ details > summary {
 
         if (action === 'pick') {
           const val = btn.dataset.val;
+          const canHover = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+
           if (ui.mode === 'quiz') {
             if (state.quiz.submitted || (state.quiz.commits && state.quiz.commits[key])) return;
+            let deselected = false;
             if (q.type === 'MULTI') {
               const cur = Array.isArray(state.quiz.answers[key]) ? new Set(state.quiz.answers[key]) : new Set();
-              if (cur.has(val)) cur.delete(val);
-              else cur.add(val);
+              if (cur.has(val)) {
+                cur.delete(val);
+                deselected = true;
+              } else {
+                cur.add(val);
+              }
               const next = [...cur].sort();
               if (next.length > 0) state.quiz.answers[key] = next;
               else delete state.quiz.answers[key];
@@ -4211,7 +4266,7 @@ details > summary {
             captureCurrentTabView(key, false);
             saveViewMirrorNow();
             persistState();
-            rerenderSingleCard(key);
+            rerenderSingleCard(key, deselected && e.detail > 0 && canHover ? val : null);
             renderQuizDock();
             return;
           }
@@ -4220,11 +4275,16 @@ details > summary {
           if (q.type === 'MULTI') {
             if (!ui.pendingMulti[key]) ui.pendingMulti[key] = new Set();
             const set = ui.pendingMulti[key];
-            if (set.has(val)) set.delete(val);
-            else set.add(val);
+            let deselected = false;
+            if (set.has(val)) {
+              set.delete(val);
+              deselected = true;
+            } else {
+              set.add(val);
+            }
             captureCurrentTabView(key, false);
             saveViewMirrorNow();
-            rerenderSingleCard(key);
+            rerenderSingleCard(key, deselected && e.detail > 0 && canHover ? val : null);
           } else {
             const ok = isAnswerCorrect(q, val);
             state.practiceAnswers[key] = { value: val, submitted: true, correct: ok, ts: Date.now() };
@@ -4831,7 +4891,7 @@ details > summary {
       }
     });
 
-    // Prevent pinch / gesture zoom (iOS Safari) & Ctrl+wheel zoom
+    // Prevent pinch / gesture zoom (iOS Safari) 
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(evt => {
       document.addEventListener(evt, e => e.preventDefault(), { passive: false });
     });
@@ -4864,9 +4924,6 @@ details > summary {
         e.preventDefault();
       }
       lastTouchEnd = now;
-    }, { passive: false });
-    document.addEventListener('wheel', e => {
-      if (e.ctrlKey) e.preventDefault();
     }, { passive: false });
 
     // Import modal events
