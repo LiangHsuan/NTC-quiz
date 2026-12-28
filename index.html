@@ -1902,11 +1902,15 @@ function triggerHaptic() {
     }
     window.addEventListener('load', syncHeaderSpace, { once: true });
   })();
+
 document.addEventListener('click', (e) => {
-  if (e.target.closest('.你的選項class')) {
+  // 避開隱藏開關本身，防止無限重複觸發
+  if (e.target.closest?.('#haptic-label, #haptic-switch')) return;
+  if (e.target.closest?.('button, input[type="radio"], input[type="checkbox"], label')) {
     triggerHaptic();
   }
 }, true);
+  
 </script>
 
 <main class="container">
