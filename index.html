@@ -2146,6 +2146,56 @@ details > summary {
   const MODES = ['practice', 'saved', 'quiz', 'wrong'];
   const VALID_TYPE_FILTERS = ['ALL', 'TF', 'SINGLE', 'MULTI'];
 
+  // Haptic feedback: standard Vibration API on supported browsers (mainly Android).
+  // iOS has no public web vibration API. A legacy checkbox-switch workaround is
+  // attempted only on iOS 18.0–26.4; iOS 26.5+ blocks scripted activation.
+  let iosHapticLabel = null;
+  const canUseLegacyIOSHaptics = (() => {
+    const ua = navigator.userAgent || '';
+    if (!/iPhone|iPad|iPod/i.test(ua)) return false;
+    const match = ua.match(/OS (\d+)[._](\d+)/i);
+    if (!match) return false;
+    const major = Number(match[1]);
+    const minor = Number(match[2]);
+    const supportedEra = major >= 18 && (major < 26 || (major === 26 && minor < 5));
+    return supportedEra;
+  })();
+
+  function triggerHaptic(kind = 'light') {
+    const patterns = {
+      light: 18,
+      success: [24, 35, 18],
+      error: [35, 45, 35]
+    };
+    const pattern = patterns[kind] || patterns.light;
+
+    if (typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate(pattern);
+        return;
+      } catch (_) {}
+    }
+
+    if (!canUseLegacyIOSHaptics || !document.body) return;
+    try {
+      if (!iosHapticLabel) {
+        const label = document.createElement('label');
+        label.setAttribute('aria-hidden', 'true');
+        label.style.cssText = 'position:fixed;left:-10000px;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none;';
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.setAttribute('switch', '');
+        input.tabIndex = -1;
+        label.appendChild(input);
+        document.body.appendChild(label);
+        iosHapticLabel = label;
+      }
+      // Label activation was used by older iOS releases to invoke the native
+      // switch haptic. Newer iOS versions reject this synthetic activation.
+      iosHapticLabel.click();
+    } catch (_) {}
+  }
+
   const LETTERS = ['A', 'B', 'C', 'D', 'E'];
   const ROLE_LABELS = {
     id: '編號',
@@ -3376,7 +3426,7 @@ details > summary {
   const copyFeedbackTimers = new Map();
 
   function formatQuestionForCopy(q) {
-    const lines = [`[${typeLabel(q.type)}]${String(q.question ?? '').trim()}`];
+    const lines = [`【${typeLabel(q.type)}】${String(q.question ?? '').trim()}`];
     if (q.type === 'TF') {
       lines.push('O. True', 'X. False');
     } else {
@@ -4302,6 +4352,7 @@ details > summary {
         }
 
         if (action === 'toggle-save') {
+          triggerHaptic('light');
           const idx = state.savedIds.indexOf(key);
           const nowSaved = idx < 0;
           if (nowSaved) {
@@ -4356,7 +4407,9 @@ details > summary {
             toast('請先選擇答案', 'err');
             return;
           }
-          if (!commitQuizQuestion(key)) return;
+          const committedResult = commitQuizQuestion(key);
+          if (!committedResult) return;
+          triggerHaptic(committedResult.correct ? 'success' : 'error');
           captureCurrentTabView(key, false);
           persistStateNow();
           rerenderSingleCard(key);
@@ -4390,6 +4443,7 @@ details > summary {
 
           if (ui.mode === 'quiz') {
             if (state.quiz.submitted || (state.quiz.commits && state.quiz.commits[key])) return;
+            triggerHaptic('light');
             let deselected = false;
             if (q.type === 'MULTI') {
               const cur = Array.isArray(state.quiz.answers[key]) ? new Set(state.quiz.answers[key]) : new Set();
@@ -4415,6 +4469,7 @@ details > summary {
 
           // Practice / Saved / Wrong modes
           if (q.type === 'MULTI') {
+            triggerHaptic('light');
             if (!ui.pendingMulti[key]) ui.pendingMulti[key] = new Set();
             const set = ui.pendingMulti[key];
             let deselected = false;
@@ -4429,6 +4484,7 @@ details > summary {
             rerenderSingleCard(key, deselected && e.detail > 0 && canHover ? val : null);
           } else {
             const ok = isAnswerCorrect(q, val);
+            triggerHaptic(ok ? 'success' : 'error');
             state.practiceAnswers[key] = { value: val, submitted: true, correct: ok, ts: Date.now() };
             if (!ok) {
               if (ui.mode === 'wrong') recordWrong(key);
@@ -4450,6 +4506,7 @@ details > summary {
           if (!set || set.size === 0) return;
           const val = [...set].sort();
           const ok = isAnswerCorrect(q, val);
+          triggerHaptic(ok ? 'success' : 'error');
           state.practiceAnswers[key] = { value: val, submitted: true, correct: ok, ts: Date.now() };
           delete ui.pendingMulti[key];
           if (!ok) {
@@ -4577,6 +4634,7 @@ details > summary {
     render();
     window.scrollTo({ top: 0, behavior: 'smooth' });
     const extra = finalStats.unanswered > 0 ? `（未作答 ${finalStats.unanswered} 題未紀錄）` : '';
+    triggerHaptic(score >= 60 ? 'success' : 'error');
     toast(`提交完成：${score} 分${extra}`, score >= 60 ? 'ok' : '');
   }
 
