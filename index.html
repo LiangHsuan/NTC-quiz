@@ -3376,7 +3376,7 @@ details > summary {
   const copyFeedbackTimers = new Map();
 
   function formatQuestionForCopy(q) {
-    const lines = [`【${typeLabel(q.type)}】${String(q.question ?? '').trim()}`];
+    const lines = [`[${typeLabel(q.type)}]${String(q.question ?? '').trim()}`];
     if (q.type === 'TF') {
       lines.push('O. True', 'X. False');
     } else {
