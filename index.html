@@ -1825,18 +1825,7 @@ details > summary {
     background-size: 12px 12px;
   }
 }
-.haptic-hidden {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 1px;
-  height: 1px;
-  margin: 0;
-  padding: 0;
-  opacity: 0;
-  pointer-events: none;
-  overflow: hidden;
-}
+
 </style>
 </head>
 <body>
@@ -1871,21 +1860,8 @@ details > summary {
     </div>
   </div>
 </header>
-<input type="checkbox" id="haptic-switch" switch tabindex="-1" aria-hidden="true" class="haptic-hidden">
-<label for="haptic-switch" id="haptic-label" aria-hidden="true" class="haptic-hidden"></label>
 <script>
-const hapticSwitch = document.getElementById('haptic-switch');
-const hapticLabel = document.getElementById('haptic-label');
-hapticSwitch?.addEventListener('click', (e) => e.stopPropagation());
-hapticLabel?.addEventListener('click', (e) => e.stopPropagation());
 
-function triggerHaptic() {
-  if (navigator.vibrate) {
-    navigator.vibrate(10);
-    return;
-  }
-  hapticLabel?.click();
-}
   (function () {
     var header = document.querySelector('.app-header');
     if (!header) return;
@@ -1902,14 +1878,6 @@ function triggerHaptic() {
     }
     window.addEventListener('load', syncHeaderSpace, { once: true });
   })();
-
-document.addEventListener('click', (e) => {
-  // 避開隱藏開關本身，防止無限重複觸發
-  if (e.target.closest?.('#haptic-label, #haptic-switch')) return;
-  if (e.target.closest?.('button, input[type="radio"], input[type="checkbox"], label')) {
-    triggerHaptic();
-  }
-}, true);
   
 </script>
 
